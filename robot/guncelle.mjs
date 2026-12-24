@@ -24,6 +24,7 @@ export function sinifla(ad,marka){
   for(const [,n,b] of d.matchAll(/(\d+(?:[.,]\d+)?)\s*(kg|gr|g)\b/g)){const g=parseFloat(n.replace(',','.'))*(b=='kg'?1000:1);if(g!=1000)return null}
   const cf=/-cf|\bcf\d*\b|carbon|karbon/.test(d);
   const mz=cf?(/\bpla|\bpetg|\babs/.test(d)?'Karbon fiber':null):/\bpetg/.test(d)?'PETG':/\babs/.test(d)?'ABS':/\basa/.test(d)?'ASA':/\btpu|esnek|\betpu/.test(d)?'TPU':/pla\b|\bpla|epla/.test(d)?'PLA':null;
+  if(mz=='TPU'&&/\b(?:tpu\s*)?(?:77|80|83|85|87|90)a?\b/.test(d))return null;   // yumuşak TPU'lar ayrı ve pahalı bir seri
   return mz&&{marka:m,mz};
 }
 const coz=s=>s.replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"');
@@ -46,9 +47,13 @@ export function urunler(html,marka){
       if(s)acik={ad,h:p.h.split(/[?#]/)[0],...s};
       else if(ad.length>12&&/filament|\d\s*kg\b/i.test(ad))acik=null;      // hariç tutulan ürün: fiyatı bir öncekine yazılmasın
     }
-    if(acik&&F.length){if(!S.has(acik.h)&&F[0]>=250&&F[0]<=6000)S.set(acik.h,{...acik,fiyat:F[0]});acik=null}
+    // İndirimde eski ve yeni fiyat yan yana yazar: aynı ürünün fiyatlarından en düşüğü geçerlidir.
+    // (İlk fiyatın yarısından ucuz çıkan taksit gibi tutarlar sayılmaz.)
+    for(const f of F){if(f<250||f>6000)continue;
+      if(acik&&!S.has(acik.h)){S.set(acik.h,{...acik,fiyat:f,ilk:f});acik=null}
+      else{const u=S.get(yer);if(u&&f<u.fiyat&&f>=u.ilk/2)u.fiyat=f}}
   }
-  return[...S.values()].map(u=>({...u,stok:!yok.has(u.h)}));
+  return[...S.values()].map(({ilk,...u})=>({...u,stok:!yok.has(u.h)}));
 }
 
 // robots.txt: hem * hem kendi adımız için yasaklı yolları dinler
@@ -86,7 +91,7 @@ async function satici(s,not){
   }
   return[...U.values()];
 }
-const ortanca=a=>{a=[...a].sort((x,y)=>x-y);const n=a.length;return n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2};
+const ortanca=a=>[...a].sort((x,y)=>x-y)[(a.length-1)>>1];   // çift sayıda üründe ortadaki ikiliden ucuz olanı
 // L: {satıcı:[ürün…]} → {malzeme:{marka:fiyat}}
 export function birlestir(L){
   const T={};for(const l of Object.values(L)){const g={},stokta=new Set(l.filter(u=>u.stok!==false).map(u=>u.mz+u.marka));
