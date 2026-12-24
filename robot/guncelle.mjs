@@ -15,7 +15,7 @@ export const SATICILAR=[
 ];
 const MARKALAR=[['Bambu Lab',/\bbambu/],['Creality',/\bcreality|\bender\b/],['Porima',/\bporima/],['eSUN',/\besun/],['SUNLU',/\bsunlu/],['Elas',/\belas\b/],['Microzey',/\bmicrozey/],['Filamix',/\bfilamix/],['Fibromast',/\bfibromast/],['Polymaker',/\bpolymaker/]];
 // Düz seri olmayan her şey dışarıda kalır.
-const HARIC=/silk|glow|luminous|fosfor|karanl[ıi]k|mermer|marble|ah[şs]ap|wood|galaxy|rainbow|ge[çc]i[şs]|dual|iki renk|[üu][çc] renk|çok renk|multi|chameleon|bukalemun|twinkl|sparkl|starlight|metal|\blw\b|lw-|foam|aero|\bfr\b|tough|\bpa\d*\b|paht|ppa|\bpc\b|pva|\bhips\b|destek|support|\bset\b|bundle|paket|koli|\d+ adet|makaras[ıi]z|refill|\bgf\b|-gf|\bht\b|cope|numune|trial|2[.,]85|kalem|re[çc]ine/;
+const HARIC=/silk|glow|luminous|fosfor|karanl[ıi]k|mermer|marble|ah[şs]ap|wood|galaxy|rainbow|ge[çc]i[şs]|dual|iki renk|[üu][çc] renk|çok renk|multi|chameleon|bukalemun|twinkl|sparkl|starlight|metal|\blw\b|lw-|foam|aero|\bfr\b|tough|polymax|polymide|\besd\b|\bpa\d*\b|paht|ppa|\bpc\b|pva|\bhips\b|destek|support|\bset\b|bundle|paket|koli|\d+ adet|makaras[ıi]z|refill|\bgf\b|-gf|\bht\b|cope|numune|trial|2[.,]85|kalem|re[çc]ine/;
 
 export function sinifla(ad,marka){
   const t=ad.toLocaleLowerCase('tr'), d=ad.toLowerCase().replace(/i̇/g,'i');
@@ -35,9 +35,12 @@ export function urunler(html,marka){
   const parca=[];let son=0;
   for(const m of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){parca.push({y:html.slice(son,m.index)});parca.push({y:m[2],h:m[1]});son=m.index+m[0].length}
   parca.push({y:html.slice(son)});
-  const S=new Map();let acik=null;
+  // yok: üzerinde "Tükendi" ya da "Stokta yok" yazan ürünler
+  const S=new Map(),yok=new Set();let acik=null,yer='';
   for(const p of parca){
-    const y=coz(p.y.replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim();if(!y)continue;
+    const y=coz(p.y.replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim();
+    if(p.h&&!/^(javascript|#|tel:|mailto:)/.test(p.h))yer=p.h.split(/[?#]/)[0];
+    if(!y)continue;if(/t[üu]kendi|stokta yok|gelince haber ver/i.test(y))yok.add(yer);
     const F=[...y.matchAll(FIYAT)].filter(f=>!f[1]).map(f=>parseFloat(f[2].replace(/\./g,'').replace(',','.')));
     if(p.h){const ad=y.replace(/%\s?\d+/g,' ').split(/₺?\s*\d[\d.]*,\d{2}\s*(?:TL|₺)/)[0].trim(),s=sinifla(ad,marka);
       if(s)acik={ad,h:p.h.split(/[?#]/)[0],...s};
@@ -45,7 +48,7 @@ export function urunler(html,marka){
     }
     if(acik&&F.length){if(!S.has(acik.h)&&F[0]>=250&&F[0]<=6000)S.set(acik.h,{...acik,fiyat:F[0]});acik=null}
   }
-  return[...S.values()];
+  return[...S.values()].map(u=>({...u,stok:!yok.has(u.h)}));
 }
 
 // robots.txt: hem * hem kendi adımız için yasaklı yolları dinler
@@ -78,7 +81,7 @@ async function satici(s,not){
     try{h=await getir(s.kok+yol)}catch(e){if(n==1)not.push(`${s.ad}: ${yol} açılmadı (${e.message})`);
       if(e.kod==403||e.kod==429){not.push(`${s.ad}: site robotu istemiyor, bırakıldı`);return[...U.values()]}break}
     const L=urunler(h,s.marka),once=U.size;L.forEach(x=>U.set(x.h,x));
-    if(n==1&&!L.length)not.push(`${s.ad}: ${yol} açıldı ama fiyat bulunamadı, sayfa düzeni değişmiş olabilir`);
+    if(n==1&&!L.length)not.push(/ürün bulun(amadı|mamaktadır)/i.test(h)?`${s.ad}: ${yol} boş, bu ürün şu an satışta değil`:`${s.ad}: ${yol} açıldı ama fiyat bulunamadı, sayfa düzeni değişmiş olabilir`);
     if(U.size==once)break;
   }
   return[...U.values()];
@@ -86,7 +89,9 @@ async function satici(s,not){
 const ortanca=a=>{a=[...a].sort((x,y)=>x-y);const n=a.length;return n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2};
 // L: {satıcı:[ürün…]} → {malzeme:{marka:fiyat}}
 export function birlestir(L){
-  const T={};for(const l of Object.values(L)){const g={};for(const u of l)((g[u.mz]??={})[u.marka]??=[]).push(u.fiyat);
+  const T={};for(const l of Object.values(L)){const g={},stokta=new Set(l.filter(u=>u.stok!==false).map(u=>u.mz+u.marka));
+    // stokta ürün varsa tükenmiş ürünlerin eski etiketi hesaba girmez
+    for(const u of l)if(u.stok!==false||!stokta.has(u.mz+u.marka))((g[u.mz]??={})[u.marka]??=[]).push(u.fiyat);
     for(const m in g)for(const b in g[m])((T[m]??={})[b]??=[]).push(ortanca(g[m][b]))}
   for(const m in T)for(const b in T[m])T[m][b]=Math.round(T[m][b].reduce((a,x)=>a+x,0)/T[m][b].length);
   return T;
