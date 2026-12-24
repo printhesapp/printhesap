@@ -1,0 +1,40 @@
+name: Fiyatları güncelle
+on:
+  schedule:
+    - cron: '23 3 * * 1'   # her pazartesi, Türkiye saatiyle 06:23
+  workflow_dispatch:
+    inputs:
+      deneme:
+        description: Yalnızca dene, dosyaya yazma
+        type: boolean
+        default: true
+      onayla:
+        description: Yüzde 25'ten fazla değişenleri de kabul et
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: fiyat
+jobs:
+  guncelle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - id: robot
+        run: node robot/guncelle.mjs
+        env:
+          DENEME: ${{ inputs.deneme || false }}
+          ONAYLA: ${{ inputs.onayla || false }}
+      - name: Kaydet
+        run: |
+          git diff --quiet fiyatlar.js && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Fiyatlar güncellendi" fiyatlar.js
+          git push
+      - name: Kontrol gerekiyorsa haber ver
+        if: steps.robot.outputs.uyari == 'true'
+        run: echo "Bakman gereken bir şey var, özet sayfasını aç." && exit 1
